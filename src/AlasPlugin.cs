@@ -12,7 +12,7 @@ namespace Alas
     {
         public const string PluginGuid = "com.darkskies.alas";
         public const string PluginName = "DarkSkies ALAS";
-        public const string PluginVersion = "1.0.1";
+        public const string PluginVersion = "1.0.2";
 
         public static AlasPlugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }

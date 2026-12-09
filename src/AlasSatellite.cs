@@ -151,9 +151,15 @@ namespace Alas
 
         private void OnDisable()
         {
-            Active.Remove(this);
             if (_circle != null)
                 Destroy(_circle);
+            EndZone();
+        }
+
+        private void EndZone()
+        {
+            if (!Active.Remove(this))
+                return;
             if (_kind != null && _kind.Role == AlasRole.Emp)
                 RefreshEmpZones();
         }
@@ -166,6 +172,7 @@ namespace Alas
             {
                 if (_circle != null)
                     Destroy(_circle);
+                EndZone();
                 return;
             }
 
@@ -541,6 +548,7 @@ namespace Alas
                     if (unit.IsServer)
                         unit.NetworkIgnition = false;
                     DisarmRadar(unit);
+                    SuppressFlightAssist(unit);
                     AlasBlueScreen.Apply(unit);
                 }
                 else
@@ -554,6 +562,16 @@ namespace Alas
                     AlasBlueScreen.Clear(unit);
                 }
             }
+        }
+
+        private static void SuppressFlightAssist(Aircraft unit)
+        {
+            if (unit == null || !unit.flightAssist)
+                return;
+            var filter = unit.GetControlsFilter();
+            if (filter == null || !filter.HasFlightAssist())
+                return;
+            unit.SetFlightAssist(false);
         }
 
         private static void DisarmRadar(Aircraft unit)

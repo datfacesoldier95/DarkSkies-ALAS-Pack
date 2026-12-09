@@ -10,7 +10,7 @@ Host and joiners need the same version.
 
 **Skyjammer JAM ALAS** is red, with a 15 km circle. Aircraft inside it have their radar jammed while they stay inside. That includes friendly aircraft.
 
-**Skybreaker EMP ALAS** is blue, with a 10 km circle. Aircraft inside it lose engines, weapons, radar, and countermeasures, and their screens blue-screen. Leaving the circle restores them.
+**Skybreaker EMP ALAS** is blue, with a 10 km circle. Aircraft inside it lose engines, weapons, radar, and countermeasures, and their screens blue-screen. Leaving the circle restores those. Flight assist is forced off while inside, and can be turned back on after leaving. Aircraft that have auto-hover instead of flight assist keep auto-hover.
 
 The missile is still a Piledriver, so it can be shot down.
 

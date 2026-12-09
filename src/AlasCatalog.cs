@@ -127,7 +127,7 @@ namespace Alas
                     "Lofts a jamming satellite and stations it above the selected target. Aircraft inside the red circle have their radar jammed while they remain inside.",
                     new Color(0.95f, 0.15f, 0.12f, 0.55f), AlasRole.Jammer, AlasPlugin.JammerKm.Value),
                 MakeKind(sources[0], "ALAS_Skybreaker", "Skybreaker EMP ALAS",
-                    "Lofts an EMP satellite and stations it above the selected target. Aircraft inside the blue circle lose engines, weapons, radar, and countermeasures until they leave it, and their screens blue-screen.",
+                    "Lofts an EMP satellite and stations it above the selected target. Aircraft inside the blue circle lose engines, weapons, radar, and countermeasures, and their screens blue-screen. Flight assist is forced off inside the circle and can be switched back on after leaving it.",
                     new Color(0.25f, 0.45f, 1f, 0.55f), AlasRole.Emp, AlasPlugin.BreakerKm.Value)
             };
 
