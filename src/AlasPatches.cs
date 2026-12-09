@@ -1,6 +1,7 @@
 using System.Reflection;
 using HarmonyLib;
 using Mirage;
+using NuclearOption.Networking;
 using UnityEngine;
 
 namespace Alas
@@ -136,20 +137,39 @@ namespace Alas
             private static void Prefix(UnitCommand __instance, GlobalPosition waypoint)
             {
                 var sat = __instance != null ? __instance.GetComponent<AlasSatellite>() : null;
-                if (sat != null)
-                    sat.SetMapPoint(waypoint);
+                if (sat == null)
+                    return;
+                // Local click only. The server still has to accept the same player.
+                if (!GameManager.GetLocalPlayer(out Player player) || !SameFaction(__instance, player, false))
+                    return;
+                sat.SetMapPoint(waypoint);
             }
         }
 
         [HarmonyPatch(typeof(UnitCommand), "ServerSetDestination")]
         private static class MapPointServer
         {
-            private static void Prefix(UnitCommand __instance, GlobalPosition waypoint)
+            private static void Prefix(UnitCommand __instance, GlobalPosition waypoint, Player player)
             {
                 var sat = __instance != null ? __instance.GetComponent<AlasSatellite>() : null;
-                if (sat != null)
-                    sat.SetMapPoint(waypoint);
+                if (sat == null)
+                    return;
+                // A remote player must be on this missile's faction. A null player is a server-side order.
+                if (player != null && !SameFaction(__instance, player, true))
+                    return;
+                sat.SetMapPoint(waypoint);
             }
+        }
+
+        private static bool SameFaction(UnitCommand command, Player player, bool allowAuthority)
+        {
+            if (player == null)
+                return false;
+            // HasAuthority here means the server owns that player object (the host), matching the stock command check.
+            if (allowAuthority && player.HasAuthority)
+                return true;
+            var unit = command.GetComponent<Unit>();
+            return unit != null && player.HQ != null && player.HQ == unit.NetworkHQ;
         }
 
         [HarmonyPatch(typeof(Missile), nameof(Missile.Detonate))]
