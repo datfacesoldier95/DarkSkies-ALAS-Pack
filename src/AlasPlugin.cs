@@ -12,7 +12,7 @@ namespace Alas
     {
         public const string PluginGuid = "com.darkskies.alas";
         public const string PluginName = "DarkSkies ALAS";
-        public const string PluginVersion = "1.0.2";
+        public const string PluginVersion = "1.0.4";
 
         public static AlasPlugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }
@@ -74,7 +74,10 @@ namespace Alas
                 Logger.LogError("Could not patch Mirage.ServerObjectManager.Spawn. Satellites will not be identified.");
                 return;
             }
-            _harmony.Patch(method, prefix: new HarmonyMethod(typeof(AlasPatches), nameof(AlasPatches.BeforeNetworkSpawn)));
+            _harmony.Patch(
+                method,
+                prefix: new HarmonyMethod(typeof(AlasPatches), nameof(AlasPatches.BeforeNetworkSpawn)),
+                postfix: new HarmonyMethod(typeof(AlasPatches), nameof(AlasPatches.AfterNetworkSpawn)));
         }
 
         private void Update()

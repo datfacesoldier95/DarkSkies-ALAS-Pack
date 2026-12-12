@@ -54,6 +54,18 @@ namespace Alas
             Adopt(identity.gameObject);
         }
 
+        public static void AfterNetworkSpawn(NetworkIdentity identity)
+        {
+            if (identity == null)
+                return;
+            var missile = identity.GetComponent<Missile>();
+            if (missile == null)
+                return;
+            var sat = missile.GetComponent<AlasSatellite>();
+            if (sat != null)
+                sat.AttachCommand();
+        }
+
         public static void Adopt(Missile missile)
         {
             if (missile == null)
@@ -101,6 +113,9 @@ namespace Alas
             private static void Postfix(Missile __instance)
             {
                 Adopt(__instance);
+                var sat = __instance != null ? __instance.GetComponent<AlasSatellite>() : null;
+                if (sat != null)
+                    sat.AttachCommand();
             }
         }
 
@@ -325,6 +340,8 @@ namespace Alas
         {
             private static void Postfix(Radar __instance)
             {
+                if (!AlasSatellite.EmpDeployed)
+                    return;
                 var aircraft = __instance.GetComponentInParent<Aircraft>();
                 if (aircraft != null && AlasSatellite.IsEmp(aircraft))
                     __instance.activated = false;
@@ -336,7 +353,7 @@ namespace Alas
         {
             private static void Postfix(Radar __instance, ref bool __result)
             {
-                if (__result)
+                if (__result || (!AlasSatellite.JamDeployed && !AlasSatellite.EmpDeployed))
                     return;
                 var aircraft = __instance.GetComponentInParent<Aircraft>();
                 if (aircraft != null && (AlasSatellite.IsJammed(aircraft) || AlasSatellite.IsEmp(aircraft)))
@@ -349,6 +366,8 @@ namespace Alas
         {
             private static void Postfix(TurbineEngine __instance, ref float __result)
             {
+                if (!AlasSatellite.EmpDeployed)
+                    return;
                 if (__instance.aircraft != null && AlasSatellite.IsEmp(__instance.aircraft))
                     __result = 0f;
             }

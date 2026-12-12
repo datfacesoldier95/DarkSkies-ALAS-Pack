@@ -50,9 +50,12 @@ namespace Alas
             sat.Setup(kind);
         }
 
+        public static bool JamDeployed { get; private set; }
+        public static bool EmpDeployed { get; private set; }
+
         public static bool IsJammed(Aircraft aircraft)
         {
-            if (aircraft == null)
+            if (!JamDeployed || aircraft == null)
                 return false;
             var point = Flat(aircraft);
             for (int i = 0; i < Active.Count; i++)
@@ -77,7 +80,6 @@ namespace Alas
             if (_missile == null)
                 _missile = GetComponent<Missile>();
             _server = _missile != null && _missile.IsServer;
-            EnsureCommand();
             if (!_server || _boosted || _missile == null)
                 return;
             _boosted = true;
@@ -160,8 +162,28 @@ namespace Alas
         {
             if (!Active.Remove(this))
                 return;
+            if (Holding)
+                NoteDeployed();
             if (_kind != null && _kind.Role == AlasRole.Emp)
                 RefreshEmpZones();
+        }
+
+        private static void NoteDeployed()
+        {
+            EmpDeployed = CountDeployed(AlasRole.Emp) > 0;
+            JamDeployed = CountDeployed(AlasRole.Jammer) > 0;
+        }
+
+        private static int CountDeployed(AlasRole role)
+        {
+            int count = 0;
+            for (int i = 0; i < Active.Count; i++)
+            {
+                var sat = Active[i];
+                if (sat != null && sat.Holding && sat._kind != null && sat._kind.Role == role)
+                    count++;
+            }
+            return count;
         }
 
         private void Update()
@@ -186,7 +208,7 @@ namespace Alas
 
             if (Holding && Time.unscaledTime >= _nextEffects && (_kind.Role == AlasRole.Emp || _kind.Role == AlasRole.Jammer))
             {
-                _nextEffects = Time.unscaledTime + 0.25f;
+                _nextEffects = Time.unscaledTime + 0.5f;
                 if (_kind.Role == AlasRole.Emp)
                     RefreshEmpZones();
                 else if (_server)
@@ -204,7 +226,7 @@ namespace Alas
 
             if (Time.unscaledTime >= _nextScan)
             {
-                _nextScan = Time.unscaledTime + 1.5f;
+                _nextScan = Time.unscaledTime + 3f;
                 if (_kind.Role == AlasRole.Scanner)
                     Scan();
             }
@@ -236,7 +258,7 @@ namespace Alas
                 AlasPlugin.Log.LogInfo(_kind.DisplayName + " map point set.");
         }
 
-        private void EnsureCommand()
+        public void AttachCommand()
         {
             if (_mapReady || _missile == null)
                 return;
@@ -363,6 +385,7 @@ namespace Alas
             if (Holding)
                 return;
             Holding = true;
+            NoteDeployed();
             _expireAt = Time.realtimeSinceStartup + AlasPlugin.LifetimeSeconds;
             if (!_server)
                 return;
@@ -394,23 +417,39 @@ namespace Alas
             if (!_hasHold || _missile == null)
                 return;
             var parked = _hold.ToLocalPosition();
-            _missile.transform.position = parked;
             var body = _missile.rb;
-            if (body == null)
-                return;
-            body.position = parked;
-            body.useGravity = false;
-            body.velocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
-            body.constraints = RigidbodyConstraints.FreezeAll;
+            if (body != null)
+            {
+                bool still = (body.position - parked).sqrMagnitude < 0.25f && body.velocity.sqrMagnitude < 0.01f;
+                if (still && body.constraints == RigidbodyConstraints.FreezeAll && !body.useGravity)
+                    return;
+                body.position = parked;
+                body.useGravity = false;
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.constraints = RigidbodyConstraints.FreezeAll;
+            }
+            if ((_missile.transform.position - parked).sqrMagnitude >= 0.25f)
+                _missile.transform.position = parked;
         }
 
         private bool _circleFailed;
+        private float _circleDiameter;
+        private Vector3 _circleAt;
+        private bool _circlePlaced;
 
         private void UpdateCircle()
         {
             if (_circleFailed)
                 return;
+            Vector3 global = _missile.GlobalPosition().AsVector3();
+            if (_circlePlaced)
+            {
+                float dx = global.x - _circleAt.x;
+                float dz = global.z - _circleAt.z;
+                if (dx * dx + dz * dz < 4f)
+                    return;
+            }
             DynamicMap map;
             try
             {
@@ -432,6 +471,7 @@ namespace Alas
                     _circle = UnityEngine.Object.Instantiate(GameAssets.i.exclusionZoneDisplay, layer);
                     _circle.name = _kind.DisplayName;
                     Tint(_circle, _kind.Color);
+                    _circleDiameter = UnscaledDiameter(_circle);
                 }
                 catch (Exception ex)
                 {
@@ -445,12 +485,13 @@ namespace Alas
                 _circle.transform.SetParent(layer, false);
             }
 
-            Vector3 global = _missile.GlobalPosition().AsVector3();
             float factor = map.mapDisplayFactor;
             _circle.transform.localPosition = new Vector3(global.x, global.z, 0f) * factor;
-            float diameter = UnscaledDiameter(_circle);
+            float diameter = _circleDiameter > 0.01f ? _circleDiameter : 1f;
             float radius = _kind.RadiusMeters * factor;
             _circle.transform.localScale = Vector3.one * (radius * 2f / diameter);
+            _circleAt = global;
+            _circlePlaced = true;
         }
 
         private static float UnscaledDiameter(GameObject circle)
@@ -509,6 +550,8 @@ namespace Alas
                 sprites[i].color = color;
         }
 
+        private readonly Dictionary<PersistentID, Vector3> _spotted = new Dictionary<PersistentID, Vector3>();
+
         private void Scan()
         {
             var hq = _missile.NetworkHQ;
@@ -517,15 +560,27 @@ namespace Alas
             if (hq == null)
                 return;
             var origin = Flat(_missile);
-            var units = UnityEngine.Object.FindObjectsOfType<Unit>();
-            for (int i = 0; i < units.Length; i++)
+            var units = UnitRegistry.allUnits;
+            if (units == null)
+                return;
+            for (int i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
                 if (unit == null || unit == _missile || unit.disabled || unit.NetworkHQ == hq)
                     continue;
-                if (!Inside(origin, Flat(unit), _kind.RadiusMeters))
+                var flat = Flat(unit);
+                if (!Inside(origin, flat, _kind.RadiusMeters))
                     continue;
-                hq.RpcUpdateTrackingInfo(unit.persistentID);
+                var id = unit.persistentID;
+                if (_spotted.TryGetValue(id, out var previous))
+                {
+                    float mx = flat.x - previous.x;
+                    float mz = flat.z - previous.z;
+                    if (mx * mx + mz * mz < 400f * 400f)
+                        continue;
+                }
+                _spotted[id] = flat;
+                hq.RpcUpdateTrackingInfo(id);
             }
         }
 
@@ -533,8 +588,10 @@ namespace Alas
 
         private static void RefreshEmpZones()
         {
-            var aircraft = UnityEngine.Object.FindObjectsOfType<Aircraft>();
-            for (int i = 0; i < aircraft.Length; i++)
+            var aircraft = UnitRegistry.allAircraft;
+            if (aircraft == null)
+                return;
+            for (int i = 0; i < aircraft.Count; i++)
             {
                 var unit = aircraft[i];
                 if (unit == null)
@@ -544,12 +601,14 @@ namespace Alas
                 if (inside)
                 {
                     if (held == null)
+                    {
                         unit.gameObject.AddComponent<AlasEmpLock>();
+                        AlasBlueScreen.Apply(unit);
+                    }
                     if (unit.IsServer)
                         unit.NetworkIgnition = false;
                     DisarmRadar(unit);
                     SuppressFlightAssist(unit);
-                    AlasBlueScreen.Apply(unit);
                 }
                 else
                 {
@@ -587,17 +646,26 @@ namespace Alas
             }
         }
 
+        private readonly Dictionary<int, float> _jammedAt = new Dictionary<int, float>();
+
         private void JamAircraft()
         {
             var origin = Flat(_missile);
-            var aircraft = UnityEngine.Object.FindObjectsOfType<Aircraft>();
-            for (int i = 0; i < aircraft.Length; i++)
+            var now = Time.unscaledTime;
+            var aircraft = UnitRegistry.allAircraft;
+            if (aircraft == null)
+                return;
+            for (int i = 0; i < aircraft.Count; i++)
             {
                 var unit = aircraft[i];
                 if (unit == null || unit.disabled)
                     continue;
                 if (!Inside(origin, Flat(unit), _kind.RadiusMeters))
                     continue;
+                int id = unit.GetInstanceID();
+                if (_jammedAt.TryGetValue(id, out var when) && now - when < 4f)
+                    continue;
+                _jammedAt[id] = now;
                 unit.Jam(new Unit.JamEventArgs
                 {
                     jamAmount = 1f,
@@ -716,10 +784,14 @@ namespace Alas
             Live.Remove(this);
         }
 
+        private float _nextPaint;
+
         private void LateUpdate()
         {
-            if (_on)
-                Paint();
+            if (!_on || Time.unscaledTime < _nextPaint)
+                return;
+            _nextPaint = Time.unscaledTime + 2f;
+            Reapply();
         }
 
         private void Paint()
@@ -787,6 +859,45 @@ namespace Alas
                 _reported = true;
                 var who = aircraft != null ? aircraft.unitName : name;
                 AlasPlugin.Log.LogInfo("Skybreaker monitors on " + who + ": " + monitors + ".");
+            }
+            _nextPaint = Time.unscaledTime + 2f;
+        }
+
+        private void Reapply()
+        {
+            var bsod = BsodMaterial();
+            if (bsod == null)
+                return;
+            for (int i = 0; i < _saved.Count; i++)
+            {
+                var renderer = _saved[i].Renderer;
+                if (renderer == null)
+                    continue;
+                var slots = renderer.sharedMaterials;
+                if (slots == null || slots.Length == 0)
+                    continue;
+                var whole = _saved[i].Whole;
+                Material[] copy = null;
+                for (int s = 0; s < slots.Length; s++)
+                {
+                    if (!whole && !IsScreenMaterial(slots[s]))
+                        continue;
+                    if (IsBsod(slots[s], bsod))
+                        continue;
+                    if (copy == null)
+                        copy = (Material[])slots.Clone();
+                    copy[s] = bsod;
+                }
+                if (copy != null)
+                    renderer.sharedMaterials = copy;
+            }
+            for (int i = 0; i < _images.Count; i++)
+            {
+                var image = _images[i].Image;
+                if (image == null)
+                    continue;
+                image.texture = Picture();
+                image.color = Color.white;
             }
         }
 
